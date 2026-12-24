@@ -1,15 +1,15 @@
 /* Carcasa PWA Taller TI-DIGITAL — offline de la propia app.
    Sube la versión (v1 -> v2) cada vez que se publique un index.html nuevo. */
-const CACHE = "taller-ti-digital-v1";
+const CACHE = "taller-ti-digital-v2";
 const ARCHIVOS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./icon-maskable-512.png",
-  "./apple-touch-icon.png",
-  "./favicon-64.png"
+  "./icon-192.svg",
+  "./icon-512.svg",
+  "./icon-maskable-512.svg",
+  "./apple-touch-icon.svg",
+  "./favicon-64.svg"
 ];
 
 self.addEventListener("install", (e) => {
