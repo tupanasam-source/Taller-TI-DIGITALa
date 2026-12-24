@@ -1,6 +1,6 @@
 /* Carcasa PWA Taller TI-DIGITAL — offline de la propia app.
    Sube la versión (v1 -> v2) cada vez que se publique un index.html nuevo. */
-const CACHE = "taller-ti-digital-v2";
+const CACHE = "taller-ti-digital-v3";
 const ARCHIVOS = [
   "./",
   "./index.html",

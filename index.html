@@ -52,6 +52,17 @@ nav{background:#050505;border-top:4px solid #e10600}
 nav button{color:#fff}
 nav button[aria-current=true]{background:#e10600;color:#fff}
 #s{background:#050505;color:#fff;border:3px solid #e10600}
+/* v5.5: estados por color y tarjetas compactas */
+#logo{display:none!important}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chips button{width:auto;margin:0;padding:8px 11px;font-size:.85rem;background:var(--c);color:var(--t);border:2px solid var(--e)}
+.chips button[aria-pressed=true]{background:var(--e);color:#fff}
+.orden{border-left:9px solid var(--e)}
+.orden>button.cab{display:block;text-align:left;background:none;color:var(--t);padding:0;margin:0;font-weight:400}
+.cab b,.cab span{display:block}
+.cab .pill{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:20px;background:var(--e);color:#fff;font-size:.82rem;font-weight:700}
+.orden .r{display:grid;grid-template-columns:1fr 1fr}
+.orden .borrar{background:none;color:var(--t);border:1px solid var(--l)}
 </style>
 <meta name="theme-color" content="#111111">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2388,6 +2399,8 @@ var qrcode = function() {
 qrcode.stringToBytes=qrcode.stringToBytesFuncs["UTF-8"];
 const $=q=>document.querySelector(q),m=$('#m'),KEY='taller-v1';
 const EST=['Recibido','En revisión','Esperando pieza','Listo','Entregado'];
+const COL={'Recibido':'#c62828','En revisión':'#b45309','Esperando pieza':'#6d28d9','Listo':'#15803d','Entregado':'#5f6b76','Pendientes':'#222'};
+let vista='Pendientes';const abiertas=new Set();
 let D={nombre:'Mi Taller',ordenes:[],folio:1},tab='Órdenes',filtro='',filtroCliente='',clienteSel='',prefillCliente=null;
 try{D=Object.assign(D,JSON.parse(localStorage.getItem(KEY))||{});}catch(e){}
 let db=null,ruta='',listo=false;const remoto=new Map();
@@ -2587,7 +2600,7 @@ function entregar(o,fin){
   };
   camQR.onchange=()=>validarQR(camQR.files[0]);
   galQR.onchange=()=>validarQR(galQR.files[0]);
-  btn('Validar y entregar',()=>{if(i.value.trim()===codigo(o))listo(false);else av.textContent='El código no coincide.';},d);
+  btn('Validar y entregar folio #'+o.folio,()=>{const v=i.value.trim();if(v===codigo(o))listo(false);else{const otra=D.ordenes.find(x=>x!==o&&codigo(x)===v);av.textContent=otra?('⛔ Ese código es del folio #'+otra.folio+' ('+otra.cliente+', '+otra.equipo+'), NO de esta orden #'+o.folio+'. No entregar.'):'El código no coincide con el folio #'+o.folio+'.';}},d);
   btn('Perdió el código',()=>pregunta('Revisa su identificación antes de entregar. ¿Entregar sin código?',()=>listo(true)),d);
   btn('Cerrar',()=>d.close(),d);d.showModal();
 }
@@ -2627,13 +2640,20 @@ const V={
   btn('Tomar foto QR',()=>cam.click(),filaQR);btn('Elegir imagen QR',()=>galQR.click(),filaQR);
   cam.onchange=()=>cam.files[0]&&leer(cam.files[0]);
   galQR.onchange=()=>galQR.files[0]&&leer(galQR.files[0]);
+  const chips=el('div',null,m,'chips');
   const L=el('div');
-  const pinta=()=>{L.textContent='';
-    const r=D.ordenes.filter(o=>/^#\d+$/.test(filtro)?filtro==='#'+o.folio:('#'+o.folio+' '+o.cliente+' '+o.tel+' '+o.equipo+' '+o.falla).toLowerCase().includes(filtro.toLowerCase())).reverse();
+  const enVista=(o,v)=>v==='Pendientes'?o.estado!=='Entregado':o.estado===v;
+  const pinta=()=>{L.textContent='';chips.textContent='';
+    ['Pendientes',...EST].forEach(v=>{const b=btn((v==='Entregado'?'Entregados':v)+' '+D.ordenes.filter(o=>enVista(o,v)).length,()=>{vista=v;filtro=q.value='';pinta();},chips);b.style.setProperty('--e',COL[v]);b.setAttribute('aria-pressed',!filtro&&vista===v);});
+    const r=D.ordenes.filter(o=>!filtro?enVista(o,vista):/^#\d+$/.test(filtro)?filtro==='#'+o.folio:('#'+o.folio+' '+o.cliente+' '+o.tel+' '+o.equipo+' '+o.falla).toLowerCase().includes(filtro.toLowerCase())).reverse();
     if(filtro&&r.length)el('p','Historial: '+r.length+' orden(es) · Total en reparaciones: '+money(r.reduce((s,o)=>s+(+o.costo||0),0)),L,'c');
-    if(!r.length)el('p',D.ordenes.length?'Sin resultados.':'Aún no hay órdenes. Toca «Nueva» para registrar el primer equipo.',L,'c');
-    r.forEach(o=>{const c=el('div',null,L,'c');
-      el('b','#'+o.folio+' · '+o.cliente,c);el('div',o.equipo+': '+o.falla,c);
+    if(!r.length)el('p',D.ordenes.length?(filtro?'Sin resultados.':'No hay equipos en este grupo.'):'Aún no hay órdenes. Toca «Nueva» para registrar el primer equipo.',L,'c');
+    r.forEach(o=>{const t=el('div',null,L,'c orden');t.style.setProperty('--e',COL[o.estado]);
+      const abierta=abiertas.has(o.folio)||(!!filtro&&r.length===1);
+      const h=btn('',()=>{abiertas.has(o.folio)?abiertas.delete(o.folio):abiertas.add(o.folio);pinta();},t);h.className='cab';h.setAttribute('aria-expanded',abierta);
+      el('b','#'+o.folio+' · '+o.cliente,h);el('span',o.equipo+': '+o.falla,h);el('span',o.estado+(abierta?' ▲':' ▼'),h,'pill');
+      if(!abierta)return;
+      const c=el('div',null,t);
       el('div',o.fecha+' · Costo '+money(o.costo)+' · Anticipo '+money(o.anticipo)+' · Resta '+money(o.costo-o.anticipo),c);
       const diasListo=o.estado==='Listo'?diasEntre(soloFecha(o.listoISO)||fechaISOde(o)):0,diasTaller=diasEntre(fechaISOde(o));
       if(o.estado==='Listo'&&diasListo>=3)el('div','⚠ Listo hace '+diasListo+' días y sin recoger. Avisa al cliente.',c,'alerta');
@@ -2642,7 +2662,8 @@ const V={
       if(o.foto){const im=el('img',null,c,'thumb');im.src=o.foto;im.alt='Foto del equipo al recibir';im.onclick=()=>verImagen(o.foto,'Foto del equipo · Folio #'+o.folio);}
       if(o.firma){const im=el('img',null,c,'thumb');im.src=o.firma;im.alt='Firma del cliente';im.onclick=()=>verImagen(o.firma,'Firma del cliente · Folio #'+o.folio);}
       {const im=el('img',null,c,'thumb');im.src=figuraData(o,'taller');im.alt='Figura de validación, mitad del taller';im.onclick=()=>verImagen(im.src,'Figura mitad del taller · Folio #'+o.folio);}
-      sel(EST,o.estado,c).onchange=e=>{o.estado=e.target.value;if(o.estado==='Listo')o.listoISO=isoHoy();save();pinta();};
+      if(o.estado!=='Entregado')sel(EST.slice(0,4),o.estado,c).onchange=e=>{o.estado=e.target.value;if(o.estado==='Listo')o.listoISO=isoHoy();save();pinta();};
+      else btn('Regresar al taller',()=>pregunta('¿Regresar la orden #'+o.folio+' a Listo?',()=>{o.estado='Listo';o.listoISO=isoHoy();delete o.entregado;delete o.entregadoISO;delete o.garantiaHasta;delete o.sinCodigo;save();pinta();}),c);
       const f=el('div',null,c,'r');
       btn('WhatsApp',()=>{let t=o.tel.replace(/\D/g,'');if(t.length===10)t='52'+t;
         const msg=`Hola ${o.cliente}, de ${D.nombre}. Su ${o.equipo} (folio ${o.folio}) está: ${o.estado}. Resta: ${money(o.costo-o.anticipo)}.`;
@@ -2651,7 +2672,7 @@ const V={
       const g=el('div',null,c,'r');btn('Comprobante',()=>comprobante(o),g);
       if(o.estado!=='Entregado')btn('Entregar',()=>entregar(o,pinta),g);
       else el('div','Entregado '+(o.entregado||'')+(o.sinCodigo?' (sin código)':''),c);
-      btn('Borrar',()=>{pregunta('¿Borrar la orden #'+o.folio+'?',()=>{D.ordenes=D.ordenes.filter(x=>x!==o);save();pinta();});},f);
+      btn('Borrar orden',()=>{pregunta('¿Borrar la orden #'+o.folio+'?',()=>{D.ordenes=D.ordenes.filter(x=>x!==o);save();pinta();});},c).className='borrar';
     });};
   q.oninput=()=>{filtro=q.value;pinta();};pinta();
 },
