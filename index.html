@@ -2600,7 +2600,7 @@ function entregar(o,fin){
   };
   camQR.onchange=()=>validarQR(camQR.files[0]);
   galQR.onchange=()=>validarQR(galQR.files[0]);
-  btn('Validar y entregar folio #'+o.folio,()=>{const v=i.value.trim();if(v===codigo(o))listo(false);else{const otra=D.ordenes.find(x=>x!==o&&codigo(x)===v);av.textContent=otra?('⛔ Ese código es del folio #'+otra.folio+' ('+otra.cliente+', '+otra.equipo+'), NO de esta orden #'+o.folio+'. No entregar.'):'El código no coincide con el folio #'+o.folio+'.';}},d);
+  btn('Validar y entregar',()=>{if(i.value.trim()===codigo(o))listo(false);else av.textContent='El código no coincide.';},d);
   btn('Perdió el código',()=>pregunta('Revisa su identificación antes de entregar. ¿Entregar sin código?',()=>listo(true)),d);
   btn('Cerrar',()=>d.close(),d);d.showModal();
 }
