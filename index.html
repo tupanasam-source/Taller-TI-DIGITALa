@@ -2523,10 +2523,6 @@ const V={
   .forEach(([t,x],i)=>{const d=el('details',null,m,'c');d.open=i===0;el('summary',t,d);el('p',x,d);});
 },
 'Órdenes'(){
-  const hoy=diaDe(new Date());
-  const urge=D.ordenes.filter(o=>o.estado!=='Entregado'&&o.entrega&&o.entrega.slice(0,10)<=hoy).sort((x,y)=>x.entrega.localeCompare(y.entrega));
-  if(urge.length){const u=el('div',null,m,'c');el('b','⏰ Hoy y atrasados ('+urge.length+')',u);
-    urge.forEach(o=>btn((new Date(o.entrega)<new Date()?'ATRASADO · ':'Hoy · ')+'#'+o.folio+' '+o.cliente+' · '+fechaTxt(o.entrega),()=>{filtro='#'+o.folio;ir('Órdenes');},u));}
   const q=inp('Buscar cliente, equipo o folio');q.value=filtro;
   el('p','Escanear etiqueta:');const cam=inp('Foto de la etiqueta QR',m,'file');cam.accept='image/*';cam.capture='environment';
   cam.onchange=()=>cam.files[0]&&leer(cam.files[0]);
@@ -2546,8 +2542,6 @@ const V={
       el('div',o.fecha+' · Costo '+money(o.costo)+' · Anticipo '+money(o.anticipo),c);
       if(o.estado!=='Entregado')sel(EST.slice(0,4),o.estado,c).onchange=e=>{o.estado=e.target.value;save();pinta();};
       else btn('Regresar al taller',()=>pregunta('¿Regresar la orden #'+o.folio+' a Listo?',()=>{o.estado='Listo';delete o.entregado;delete o.sinCodigo;save();pinta();}),c);
-      if(o.estado!=='Entregado'){const en=campoEntrega(c,o.entrega);en.onchange=()=>{o.entrega=en.value;save();ir('Órdenes');};
-        btn('Agregar a Calendario',()=>calendario(o),c);}
       const f=el('div',null,c,'r');
       btn('WhatsApp',()=>{let t=o.tel.replace(/\D/g,'');if(t.length===10)t='52'+t;
         const msg=`Hola ${o.cliente}, de ${D.nombre}. Su ${o.equipo} (folio ${o.folio}) está: ${o.estado}. Resta: ${money(o.costo-o.anticipo)}.`;
@@ -2568,11 +2562,10 @@ const V={
   el('option','Cliente nuevo',s).value='';D.clientes.forEach(x=>el('option',x.cod+' · '+x.nombre,s).value=x.id);
   s.onchange=()=>{const x=D.clientes.find(y=>y.id===s.value);n.value=x?x.nombre:'';t.value=x?x.tel:'';};
   if(elegido){s.value=elegido;elegido=null;s.onchange();}
-  const ent=campoEntrega(c);
   btn('Guardar orden',()=>{
     if(!n.value.trim()||!e.value.trim())return avisa('Falta el nombre del cliente o el equipo.');
     const guardar=()=>{
-    D.ordenes.push({cid:(D.clientes.find(x=>x.id===s.value&&x.nombre===n.value.trim()&&x.tel===t.value)||{}).id,folio:D.folio++,cliente:n.value.trim(),tel:t.value,equipo:e.value.trim(),falla:f.value,costo:+k.value||0,anticipo:+a.value||0,estado:EST[0],entrega:ent.value,fecha:new Date().toLocaleDateString('es-MX')});
+    D.ordenes.push({cid:(D.clientes.find(x=>x.id===s.value&&x.nombre===n.value.trim()&&x.tel===t.value)||{}).id,folio:D.folio++,cliente:n.value.trim(),tel:t.value,equipo:e.value.trim(),falla:f.value,costo:+k.value||0,anticipo:+a.value||0,estado:EST[0],fecha:new Date().toLocaleDateString('es-MX')});
     const nueva=D.ordenes[D.ordenes.length-1];save();ir('Órdenes');comprobante(nueva);
     };
     const otro=tel10(t.value).length===10&&D.clientes.find(y=>tel10(y.tel)===tel10(t.value));
@@ -2591,7 +2584,7 @@ const V={
     guarda(nombre,new Blob(['\ufeff'+filas.map(f=>f.map(celda).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));};
   const fon=t=>tel10(t).length===10?tel10(t).replace(/(\d{3})(\d{3})(\d{4})/,'$1 $2 $3'):t;
   btn('Exportar clientes (Excel)',()=>excel('clientes-taller.csv',[['Código','Nombre','Teléfono','Notas'],...D.clientes.map(c=>[c.cod,c.nombre,fon(c.tel),c.notas])]));
-  btn('Exportar órdenes (Excel)',()=>excel('ordenes-taller.csv',[['Folio','Fecha','Cliente','Teléfono','Equipo','Falla','Costo','Anticipo','Resta','Estado','Entregado','Fecha prometida'],...D.ordenes.map(o=>[o.folio,o.fecha,o.cliente,fon(o.tel),o.equipo,o.falla,o.costo,o.anticipo,o.costo-o.anticipo,o.estado,o.entregado,fechaTxt(o.entrega)])]));
+  btn('Exportar órdenes (Excel)',()=>excel('ordenes-taller.csv',[['Folio','Fecha','Cliente','Teléfono','Equipo','Falla','Costo','Anticipo','Resta','Estado','Entregado'],...D.ordenes.map(o=>[o.folio,o.fecha,o.cliente,fon(o.tel),o.equipo,o.falla,o.costo,o.anticipo,o.costo-o.anticipo,o.estado,o.entregado])]));
   el('p','Restaurar un respaldo:');
   inp('Archivo de respaldo',m,'file').onchange=async ev=>{
     try{const x=JSON.parse(await ev.target.files[0].text());if(!Array.isArray(x.ordenes))throw 0;
@@ -2613,15 +2606,6 @@ const V={
   .forEach(([t,x])=>{const d=el('details',null,m,'c');el('summary',t,d);el('pre',x,d);});
 }};
 let elegido=null;
-const fechaTxt=v=>v?new Date(v).toLocaleString('es-MX',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
-const diaDe=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-function campoEntrega(to,v){el('div','Fecha y hora prometida de entrega',to);const i=inp('Fecha prometida de entrega',to,'datetime-local');i.value=v||'';return i;}
-function calendario(o){
-  if(!o.entrega)return avisa('Primero pon la fecha prometida de esta orden.');
-  const f=d=>diaDe(d).replace(/-/g,'')+'T'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+'00';
-  const a=new Date(o.entrega),l=el('a',null,document.body);
-  l.href='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('Entregar #'+o.folio+' · '+o.cliente)+'&dates='+f(a)+'/'+f(new Date(+a+1800000))+'&details='+encodeURIComponent(o.equipo+': '+o.falla);
-  l.target='_blank';l.rel='noopener';l.click();l.remove();}
 const tel10=t=>String(t||'').replace(/\D/g,'').slice(-10);
 const igual=(c,n,t)=>tel10(t).length===10?tel10(c.tel)===tel10(t):!tel10(c.tel)&&c.nombre.toLowerCase()===n.toLowerCase();
 function alta(nombre,tel,notas){
