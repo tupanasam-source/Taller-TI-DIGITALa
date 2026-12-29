@@ -2399,7 +2399,18 @@ let D={nombre:'Mi Taller',ordenes:[],folio:1},tab='Órdenes',filtro='';
 try{D=Object.assign(D,JSON.parse(localStorage.getItem(KEY))||{});}catch(e){}
 let db=null,ruta='',listo=false;const remoto=new Map();
 function estado(t){const e=document.querySelector('#est');if(e)e.textContent=t;}
-function local(){try{localStorage.setItem(KEY,JSON.stringify(D));estado('✓ Guardado en este equipo');}catch(e){estado('⚠ No se pudo guardar. Descarga un respaldo.');}}
+let ultimo=null;try{ultimo=localStorage.getItem(KEY);}catch(e){}
+function resync(){
+  let g;try{g=localStorage.getItem(KEY);}catch(e){return;}
+  if(!g||g===ultimo)return;
+  try{D=JSON.parse(g);ultimo=g;}catch(e){return;}
+  document.querySelectorAll('dialog').forEach(d=>d.remove());
+  if(tab!=='Nueva'&&tab!=='Ayuda')ir(tab);
+}
+addEventListener('storage',e=>{if(e.key===KEY)resync();});
+addEventListener('pageshow',resync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)resync();});
+function local(){try{const j=JSON.stringify(D);localStorage.setItem(KEY,j);ultimo=j;estado('✓ Guardado en este equipo');}catch(e){estado('⚠ No se pudo guardar. Descarga un respaldo.');}}
 async function subir(){
   if(!listo)return;
   const hoy=new Map([['_cfg',{tipo:'cfg',nombre:D.nombre,folio:D.folio}]]);
@@ -2495,7 +2506,7 @@ async function leer(file){
 }
 function avisa(t){const d=el('dialog',null,document.body);d.style.cssText='margin:auto;border:0;border-radius:12px;padding:16px;width:min(92%,340px)';el('p',t,d);btn('Aceptar',()=>d.close(),d);d.onclose=()=>d.remove();d.showModal();}
 function pregunta(t,si){const d=el('dialog',null,document.body);d.style.cssText='margin:auto;border:0;border-radius:12px;padding:16px;width:min(92%,340px)';el('p',t,d);btn('Sí, continuar',()=>{d.close();si();},d);btn('Cancelar',()=>d.close(),d);d.onclose=()=>d.remove();d.showModal();}
-const DL=window.claude?claude.use('downloads'):Promise.resolve(null);
+const DL=window.claude&&typeof claude.use==='function'?claude.use('downloads'):Promise.resolve(null);
 async function guarda(filename,data){const d=await DL;if(!d){const l=el('a',null,document.body);l.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));l.download=filename;l.click();l.remove();return;}try{await d.save({filename,data});}catch(e){avisa('No se guardó el archivo.');}}
 const V={
 'Órdenes':null,'Nueva':null,'Clientes':null,'Cuentas':null,'Red':null,
@@ -2553,8 +2564,14 @@ const V={
   if(elegido){s.value=elegido;elegido=null;s.onchange();}
   btn('Guardar orden',()=>{
     if(!n.value.trim()||!e.value.trim())return avisa('Falta el nombre del cliente o el equipo.');
+    const guardar=()=>{
     D.ordenes.push({cid:(D.clientes.find(x=>x.id===s.value&&x.nombre===n.value.trim()&&x.tel===t.value)||{}).id,folio:D.folio++,cliente:n.value.trim(),tel:t.value,equipo:e.value.trim(),falla:f.value,costo:+k.value||0,anticipo:+a.value||0,estado:EST[0],fecha:new Date().toLocaleDateString('es-MX')});
-    const nueva=D.ordenes[D.ordenes.length-1];save();ir('Órdenes');comprobante(nueva);},c);
+    const nueva=D.ordenes[D.ordenes.length-1];save();ir('Órdenes');comprobante(nueva);
+    };
+    const otro=tel10(t.value).length===10&&D.clientes.find(y=>tel10(y.tel)===tel10(t.value));
+    if(otro&&otro.nombre.toLowerCase()!==n.value.trim().toLowerCase())
+      return pregunta('Ese teléfono ya es de '+otro.nombre+' ('+otro.cod+'). La orden quedará en su ficha de cliente. ¿Guardar así?',guardar);
+    guardar();},c);
 },
 'Cuentas'(){
   const suma=(a,f)=>a.reduce((s,o)=>s+f(o),0),hechas=D.ordenes.filter(o=>o.estado==='Entregado'),ab=D.ordenes.filter(o=>o.estado!=='Entregado');
@@ -2562,6 +2579,12 @@ const V={
   el('p','Anticipos de equipos en taller: '+money(suma(ab,o=>o.anticipo)),m,'c');
   el('p','Por cobrar: '+money(suma(ab,o=>o.costo-o.anticipo)),m,'c');
   btn('Descargar respaldo',()=>{guarda('respaldo-taller.json',JSON.stringify(D));});
+  const excel=(nombre,filas)=>{
+    const celda=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';};
+    guarda(nombre,new Blob(['\ufeff'+filas.map(f=>f.map(celda).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));};
+  const fon=t=>tel10(t).length===10?tel10(t).replace(/(\d{3})(\d{3})(\d{4})/,'$1 $2 $3'):t;
+  btn('Exportar clientes (Excel)',()=>excel('clientes-taller.csv',[['Código','Nombre','Teléfono','Notas'],...D.clientes.map(c=>[c.cod,c.nombre,fon(c.tel),c.notas])]));
+  btn('Exportar órdenes (Excel)',()=>excel('ordenes-taller.csv',[['Folio','Fecha','Cliente','Teléfono','Equipo','Falla','Costo','Anticipo','Resta','Estado','Entregado'],...D.ordenes.map(o=>[o.folio,o.fecha,o.cliente,fon(o.tel),o.equipo,o.falla,o.costo,o.anticipo,o.costo-o.anticipo,o.estado,o.entregado])]));
   el('p','Restaurar un respaldo:');
   inp('Archivo de respaldo',m,'file').onchange=async ev=>{
     try{const x=JSON.parse(await ev.target.files[0].text());if(!Array.isArray(x.ordenes))throw 0;
