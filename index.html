@@ -2484,8 +2484,27 @@ function comprobante(o){
   btn('Mandar código por WhatsApp',()=>wa(o,`Hola ${o.cliente}, recibimos su ${o.equipo} en ${D.nombre}. Folio #${o.folio}. Código de retiro: ${k}. Preséntelo para recogerlo.`),d);
   btn('Cerrar',()=>d.close(),d);d.showModal();
 }
+function editar(o,fin){
+  const d=ventana();el('b','Editar orden #'+o.folio,d);
+  const campo=(titulo,v,type)=>{el('div',titulo,d);const i=inp(titulo,d,type);i.value=v;return i;};
+  const e=campo('Equipo (marca y modelo)',o.equipo),f=campo('Falla y accesorios que deja',o.falla||'','area');
+  const k=campo('Costo total',o.costo,'number'),a=campo('Anticipo',o.anticipo,'number'),av=el('p','',d);
+  const lab=el('label',null,d),est=el('input',null,lab);est.type='checkbox';est.checked=!!o.estimado;est.style.width='auto';lab.append(' Es solo un estimado (falta revisar)');
+  k.oninput=()=>est.checked=false;
+  if(o.estado==='Entregado'){k.disabled=a.disabled=est.disabled=true;}
+  btn('Guardar cambios',()=>{
+    if(!e.value.trim())return av.textContent='Falta el equipo.';
+    const costo=+k.value||0,anticipo=+a.value||0;
+    if(costo<0||anticipo<0)return av.textContent='Las cantidades no pueden ser negativas.';
+    const cambioPrecio=costo!==+o.costo||anticipo!==+o.anticipo||est.checked!==!!o.estimado;
+    Object.assign(o,{equipo:e.value.trim(),falla:f.value,costo,anticipo,estimado:est.checked});save();d.close();fin();
+    if(cambioPrecio&&o.estado!=='Entregado'&&tel10(o.tel).length===10)
+      pregunta('Cambios guardados. ¿Avisar el nuevo precio al cliente por WhatsApp?',()=>wa(o,`Hola ${o.cliente}, de ${D.nombre}. Actualizamos su orden #${o.folio} (${o.equipo}: ${o.falla}). ${cuenta(o)}`));
+  },d);
+  btn('Cancelar',()=>d.close(),d);d.showModal();
+}
 function entregar(o,fin){
-  const d=ventana();el('p','Entregar #'+o.folio+' a '+o.cliente+'. Resta: '+money(o.costo-o.anticipo),d);
+  const d=ventana();el('p','Entregar #'+o.folio+' a '+o.cliente+'. '+cuenta(o),d);
   const i=inp('Código de retiro del cliente',d);i.inputMode='numeric';const av=el('p','',d);
   const listo=sin=>{o.estado='Entregado';o.entregado=new Date().toLocaleString('es-MX');o.sinCodigo=sin;save();d.close();fin();};
   btn('Validar y entregar',()=>{if(i.value.trim()===codigo(o))listo(false);else av.textContent='El código no coincide.';},d);
@@ -2516,12 +2535,13 @@ const V={
    ['5. Buscar una orden','Escribe nombre, equipo o folio (#3), o toma foto a su QR si el navegador puede leerlo.'],
    ['6. Entregar','Toca «Entregar», escribe el código del cliente y toca «Validar y entregar». Si lo perdió, revisa su identificación.'],
    ['Clientes','En «Clientes» busca por nombre, teléfono o código (TI-0001), comparte su QR, mira su historial o abre una orden nueva. El QR identifica al cliente; para retirar se usa el código de la orden.'],
+   ['Archivar','Desliza una orden a la izquierda o derecha (o toca «Archivar») para esconderla sin borrarla. En «Archivados» puedes regresarla o borrarla.'],
    ['7. Cuidar tus datos','Tus órdenes se guardan solo en este equipo y navegador. Abre siempre el mismo archivo con el mismo navegador. En «Cuentas», usa «Descargar respaldo» cada semana o cada día de mucho trabajo.']]
   .forEach(([t,x],i)=>{const d=el('details',null,m,'c');d.open=i===0;el('summary',t,d);el('p',x,d);});
 },
 'Órdenes'(){
   const hoy=diaDe(new Date());
-  const urge=D.ordenes.filter(o=>o.estado!=='Entregado'&&o.entrega&&o.entrega.slice(0,10)<=hoy).sort((x,y)=>x.entrega.localeCompare(y.entrega));
+  const urge=D.ordenes.filter(o=>!o.archivado&&o.estado!=='Entregado'&&o.entrega&&o.entrega.slice(0,10)<=hoy).sort((x,y)=>x.entrega.localeCompare(y.entrega));
   if(urge.length){const u=el('div',null,m,'c');el('b','⏰ Hoy y atrasados ('+urge.length+')',u);
     urge.forEach(o=>btn((new Date(o.entrega)<new Date()?'ATRASADO · ':'Hoy · ')+'#'+o.folio+' '+o.cliente+' · '+fechaTxt(o.entrega),()=>{filtro='#'+o.folio;ir('Órdenes');},u));}
   const q=inp('Buscar cliente, equipo o folio');q.value=filtro;
@@ -2530,19 +2550,27 @@ const V={
   const chips=el('div',null,m,'chips');
   const tc=el('div',null,m,'chips tipos');m.prepend(tc);
   const L=el('div');
-  const enVista=(o,v)=>v==='Pendientes'?o.estado!=='Entregado':o.estado===v;
+  const enVista=(o,v)=>v==='Archivados'?!!o.archivado:!o.archivado&&(v==='Entregado'?o.estado===v:o.estado!=='Entregado');
+  const archivar=(o,si)=>{o.archivado=si;abiertas.delete(o.folio);save();pinta();};
   const pinta=()=>{L.textContent='';chips.textContent='';tc.textContent='';
     CORTOS.forEach((n,i)=>{const t=TIPOS[i],b=btn(n+' '+D.ordenes.filter(o=>tipoDe(o)===t&&enVista(o,vista)).length,()=>{tipoF=tipoF===t?'Todos los tipos':t;filtro=q.value='';pinta();},tc);b.setAttribute('aria-pressed',!filtro&&tipoF===t);});
-    ['Pendientes',...EST].forEach(v=>{const b=btn((v==='Entregado'?'Entregados':v)+' '+D.ordenes.filter(o=>enVista(o,v)).length,()=>{vista=v;filtro=q.value='';pinta();},chips);b.style.setProperty('--e',COL[v]);b.setAttribute('aria-pressed',!filtro&&vista===v);});
+    ['Pendientes','Entregado','Archivados'].forEach(v=>{const b=btn((v==='Entregado'?'Entregados':v)+' '+D.ordenes.filter(o=>enVista(o,v)).length,()=>{vista=v;filtro=q.value='';pinta();},chips);b.style.setProperty('--e',COL[v]||'#555');b.setAttribute('aria-pressed',!filtro&&vista===v);});
     const r=D.ordenes.filter(o=>!filtro?enVista(o,vista):/^#\d+$/.test(filtro)?filtro==='#'+o.folio:('#'+o.folio+' '+o.cliente+' '+o.equipo).toLowerCase().includes(filtro.toLowerCase())).filter(o=>!!filtro||tipoF==='Todos los tipos'||tipoDe(o)===tipoF).reverse();
     if(!r.length)el('p',D.ordenes.length?(filtro?'Sin resultados.':'No hay equipos en este grupo.'):'Aún no hay órdenes. Toca «Nueva» para registrar el primer equipo.',L,'c');
     r.forEach(o=>{const t=el('div',null,L,'c orden');t.style.setProperty('--e',COL[o.estado]);
       const abierta=abiertas.has(o.folio)||(!!filtro&&r.length===1);
       const h=btn('',()=>{abiertas.has(o.folio)?abiertas.delete(o.folio):abiertas.add(o.folio);pinta();},t);h.className='cab';h.setAttribute('aria-expanded',abierta);
-      el('b','#'+o.folio+' · '+o.cliente,h);el('span',o.equipo+': '+o.falla,h);el('span',o.estado+(abierta?' ▲':' ▼'),h,'pill');
+      el('b','#'+o.folio+' · '+o.cliente,h);el('span',o.equipo+': '+o.falla,h);el('span',(o.archivado?'Archivada':o.estado)+(abierta?' ▲':' ▼'),h,'pill');
+      let x0=null,dx=0;h.style.touchAction='pan-y';
+      const suelta=()=>{x0=null;t.style.transform=t.style.opacity='';};
+      h.onpointerdown=ev=>{x0=ev.clientX;dx=0;};
+      h.onpointermove=ev=>{if(x0===null||o.archivado)return;dx=ev.clientX-x0;if(Math.abs(dx)>15){t.style.transform=`translateX(${dx}px)`;t.style.opacity=.6;}};
+      h.onpointercancel=()=>{dx=0;suelta();};
+      h.onpointerup=()=>{suelta();if(!o.archivado&&Math.abs(dx)>100)archivar(o,true);};
+      const abre=h.onclick;h.onclick=()=>{if(Math.abs(dx)>15){dx=0;return;}abre();};
       if(!abierta)return;
       const c=el('div',null,t);
-      el('div',o.fecha+' · Costo '+money(o.costo)+' · Anticipo '+money(o.anticipo),c);
+      el('div',o.fecha+' · Costo '+precio(o)+' · Anticipo '+money(o.anticipo),c);
       if(o.estado!=='Entregado')sel(EST.slice(0,4),o.estado,c).onchange=e=>{o.estado=e.target.value;save();pinta();};
       else btn('Regresar al taller',()=>pregunta('¿Regresar la orden #'+o.folio+' a Listo?',()=>{o.estado='Listo';delete o.entregado;delete o.sinCodigo;save();pinta();}),c);
       el('div','Tipo de trabajo',c);const ct=sel(TIPOS,tipoDe(o),c);ct.onchange=()=>{o.tipo=ct.value;save();pinta();};
@@ -2550,12 +2578,14 @@ const V={
         btn('Agregar a Calendario',()=>calendario(o),c);}
       const f=el('div',null,c,'r');
       btn('WhatsApp',()=>{let t=o.tel.replace(/\D/g,'');if(t.length===10)t='52'+t;
-        const msg=`Hola ${o.cliente}, de ${D.nombre}. Su ${o.equipo} (folio ${o.folio}) está: ${o.estado}. Resta: ${money(o.costo-o.anticipo)}.`;
+        const msg=`Hola ${o.cliente}, de ${D.nombre}. Su ${o.equipo} (folio ${o.folio}) está: ${o.estado}. ${cuenta(o)}`;
         const l=el('a',null,document.body);l.href='https://wa.me/'+t+'?text='+encodeURIComponent(msg);l.target='_blank';l.rel='noopener';l.click();l.remove();},f);
       btn('Etiqueta QR',()=>etiqueta(o),f);
       const g=el('div',null,c,'r');btn('Comprobante',()=>comprobante(o),g);
       if(o.estado!=='Entregado')btn('Entregar',()=>entregar(o,pinta),g);
       else el('div','Entregado '+(o.entregado||'')+(o.sinCodigo?' (sin código)':''),c);
+      btn(o.archivado?'Sacar del archivo':'Archivar',()=>archivar(o,!o.archivado),f);
+      btn('Editar orden',()=>editar(o,pinta),f);
       btn('Borrar',()=>{pregunta('¿Borrar la orden #'+o.folio+'?',()=>{D.ordenes=D.ordenes.filter(x=>x!==o);save();pinta();});},f);
     });};
   q.oninput=()=>{filtro=q.value;pinta();};pinta();
@@ -2573,7 +2603,7 @@ const V={
   btn('Guardar orden',()=>{
     if(!n.value.trim()||!e.value.trim())return avisa('Falta el nombre del cliente o el equipo.');
     const guardar=()=>{
-    D.ordenes.push({cid:(D.clientes.find(x=>x.id===s.value&&x.nombre===n.value.trim()&&x.tel===t.value)||{}).id,folio:D.folio++,cliente:n.value.trim(),tel:t.value,equipo:e.value.trim(),falla:f.value,costo:+k.value||0,anticipo:+a.value||0,estado:EST[0],entrega:ent.value,tipo:tp.value,fecha:new Date().toLocaleDateString('es-MX')});
+    D.ordenes.push({cid:(D.clientes.find(x=>x.id===s.value&&x.nombre===n.value.trim()&&x.tel===t.value)||{}).id,folio:D.folio++,cliente:n.value.trim(),tel:t.value,equipo:e.value.trim(),falla:f.value,costo:+k.value||0,anticipo:+a.value||0,estado:EST[0],entrega:ent.value,tipo:tp.value,estimado:tp.value===REV||k.value==='',fecha:new Date().toLocaleDateString('es-MX')});
     const nueva=D.ordenes[D.ordenes.length-1];save();ir('Órdenes');comprobante(nueva);
     };
     const otro=tel10(t.value).length===10&&D.clientes.find(y=>tel10(y.tel)===tel10(t.value));
@@ -2583,16 +2613,17 @@ const V={
 },
 'Cuentas'(){
   const suma=(a,f)=>a.reduce((s,o)=>s+f(o),0),hechas=D.ordenes.filter(o=>o.estado==='Entregado'),ab=D.ordenes.filter(o=>o.estado!=='Entregado');
+  const activos=ab.filter(o=>!o.archivado);
   el('p','Cobrado en equipos entregados: '+money(suma(hechas,o=>o.costo)),m,'c');
   el('p','Anticipos de equipos en taller: '+money(suma(ab,o=>o.anticipo)),m,'c');
-  el('p','Por cobrar: '+money(suma(ab,o=>o.costo-o.anticipo)),m,'c');
+  el('p','Por cobrar: '+money(suma(activos,o=>o.costo?o.costo-o.anticipo:0)),m,'c');
   btn('Descargar respaldo',()=>{guarda('respaldo-taller.json',JSON.stringify(D));});
   const excel=(nombre,filas)=>{
     const celda=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';};
     guarda(nombre,new Blob(['\ufeff'+filas.map(f=>f.map(celda).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));};
   const fon=t=>tel10(t).length===10?tel10(t).replace(/(\d{3})(\d{3})(\d{4})/,'$1 $2 $3'):t;
   btn('Exportar clientes (Excel)',()=>excel('clientes-taller.csv',[['Código','Nombre','Teléfono','Notas'],...D.clientes.map(c=>[c.cod,c.nombre,fon(c.tel),c.notas])]));
-  btn('Exportar órdenes (Excel)',()=>excel('ordenes-taller.csv',[['Folio','Fecha','Cliente','Teléfono','Equipo','Falla','Costo','Anticipo','Resta','Estado','Entregado','Fecha prometida','Tipo'],...D.ordenes.map(o=>[o.folio,o.fecha,o.cliente,fon(o.tel),o.equipo,o.falla,o.costo,o.anticipo,o.costo-o.anticipo,o.estado,o.entregado,fechaTxt(o.entrega),tipoDe(o)])]));
+  btn('Exportar órdenes (Excel)',()=>excel('ordenes-taller.csv',[['Folio','Fecha','Cliente','Teléfono','Equipo','Falla','Costo','Anticipo','Resta','Estado','Entregado','Fecha prometida','Tipo','Estimado','Archivada'],...D.ordenes.map(o=>[o.folio,o.fecha,o.cliente,fon(o.tel),o.equipo,o.falla,o.costo,o.anticipo,o.costo-o.anticipo,o.estado,o.entregado,fechaTxt(o.entrega),tipoDe(o),o.estimado?'Sí':'',o.archivado?'Sí':''])]));
   el('p','Restaurar un respaldo:');
   inp('Archivo de respaldo',m,'file').onchange=async ev=>{
     try{const x=JSON.parse(await ev.target.files[0].text());if(!Array.isArray(x.ordenes))throw 0;
@@ -2614,10 +2645,13 @@ const V={
   .forEach(([t,x])=>{const d=el('details',null,m,'c');el('summary',t,d);el('pre',x,d);});
 }};
 let elegido=null,tipoF='Todos los tipos';
-const TIPOS=['Cambio de pantalla','Centro de carga','Desbloqueo','Liberación PayJoy','Trabajo complicado','Otros'];
-const CORTOS=['📱 Pantallas','🔌 Carga','🔒 FRP','💳 PayJoy','🛠️ Difíciles','📦 Otros'];
+const TIPOS=['Cambio de pantalla','Centro de carga','Desbloqueo','Liberación PayJoy','Trabajo complicado','Otros','Revisión / diagnóstico'];
+const REV='Revisión / diagnóstico';
+const precio=o=>!+o.costo?'por confirmar':(o.estimado?'estimado ':'')+money(o.costo);
+const cuenta=o=>!+o.costo?'Precio por confirmar después de la revisión.':o.estimado?`Precio estimado: ${money(o.costo)} (se confirma al revisar). Anticipo: ${money(o.anticipo)}.`:`Total: ${money(o.costo)}. Anticipo: ${money(o.anticipo)}. Resta: ${money(o.costo-o.anticipo)}.`;
+const CORTOS=['📱 Pantallas','🔌 Carga','🔒 FRP','💳 PayJoy','🛠️ Difíciles','📦 Otros','🔍 Revisión'];
 function tipoDe(o){if(o.tipo&&o.tipo!=='Otros')return o.tipo;const f=(o.falla||'').toLowerCase();
-  return /pantalla|lcd|display/.test(f)?TIPOS[0]:/centro de carga|puerto de carga/.test(f)?TIPOS[1]:/frp|desbloqueo/.test(f)?TIPOS[2]:/payjoy/.test(f)?TIPOS[3]:'Otros';}
+  return /pantalla|lcd|display/.test(f)?TIPOS[0]:/centro de carga|puerto de carga/.test(f)?TIPOS[1]:/frp|desbloqueo/.test(f)?TIPOS[2]:/payjoy/.test(f)?TIPOS[3]:/revisi|diagn|no enciende|no prende/.test(f)?REV:'Otros';}
 const fechaTxt=v=>v?new Date(v).toLocaleString('es-MX',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
 const diaDe=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function campoEntrega(to,v){el('div','Fecha y hora prometida de entrega',to);const i=inp('Fecha prometida de entrega',to,'datetime-local');i.value=v||'';return i;}
